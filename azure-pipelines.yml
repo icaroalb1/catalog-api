@@ -1,0 +1,55 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  javaVersion: '21'
+  artifactName: 'drop'
+
+stages:
+- stage: Build
+  jobs:
+  - job: MavenBuildAndTest
+    steps:
+    - task: JavaToolInstaller@0
+      inputs:
+        versionSpec: '$(javaVersion)'
+
+    - task: Maven@4
+      displayName: 'Build & Test (Java 21)'
+      inputs:
+        mavenPomFile: 'pom.xml'
+        goals: 'clean verify -Dtestcontainers.enabled=true'
+        publishJUnitResults: true
+        testResultsFiles: '**/TEST-*.xml'
+        codeCoverageToolOption: 'JaCoCo'
+
+    - task: PublishBuildArtifacts@1
+      inputs:
+        PathtoPublish: '$(System.DefaultWorkingDirectory)/target/*.jar'
+        ArtifactName: '$(artifactName)'
+
+- stage: Deploy
+  dependsOn: Build
+  jobs:
+  - deployment: DeployToAppService
+    environment: 'prd'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: 'drop'
+          - task: AzureWebApp@1
+            displayName: 'Deploy no App Service'
+            inputs:
+              azureSubscription: 'SERVICE-CONN-NOME'
+              appName: 'catalog-api-cp5'
+              package: '$(Pipeline.Workspace)/drop/**/*.jar'
+              runtimeStack: 'JAVA|21-java21'
+
+
